@@ -62,11 +62,12 @@ and Redis room snapshots complement them rather than retaining the full identity
 Find a room's events, then search its `userId` values to follow session and socket activity:
 
 ```bash
-railway logs --service hanabi --environment production --since 2h --lines 1000 --filter wn5z7p --json
+railway logs --service hanabi --environment production --since 2h --lines 1000 --filter '@gameCode:wn5z7p' --json
 ```
 
 If a query reaches the line limit, narrow the window with `--since` and `--until` and inspect adjacent
 windows. Session and socket events have no room code because one identity can watch multiple rooms.
+Use `@userId:<id>` or `@socketId:<id>` to find their JSON correlation fields.
 
 ## Development Environment
 
