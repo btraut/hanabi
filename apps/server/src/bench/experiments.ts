@@ -207,6 +207,73 @@ export function parseRevision(value: unknown): {
 	};
 }
 
+/** Local Claude returns text. Keep the original reply on disk and normalize only empty
+ * trailing syntax and unused null fields. Required fields still pass strict validation. */
+export function parseClaudeRevision(value: unknown) {
+	if (typeof value === 'string' && /,\s*"?\s*}\s*$/.test(value)) {
+		value = JSON.parse(value.replace(/,\s*"?\s*}\s*$/, '}')) as unknown;
+	}
+	const fields = Object.entries(objectResponse(value)).filter(
+		([key, field]) => field !== null || revisionSchema.required.includes(key),
+	);
+	return parseRevision(Object.fromEntries(fields));
+}
+
+type Revision = ReturnType<typeof parseRevision>;
+
+export function adoptRevision(state: ClimbState, iteration: ClimbIteration, revision: Revision) {
+	if (revision.changed && revision.conventions !== state.versions[state.currentVersion].text) {
+		const id = state.versions.length;
+		state.versions.push({
+			id,
+			parent: state.currentVersion,
+			iteration: iteration.index,
+			text: revision.conventions!,
+			hash: conventionHash(revision.conventions!),
+			explanation: revision.explanation,
+		});
+		state.currentVersion = id;
+	}
+	delete iteration.error;
+	iteration.outputVersion = state.currentVersion;
+	iteration.status = 'completed';
+}
+
+export async function writeRevision(directory: string, revision: Revision) {
+	await writeJson(join(directory, 'revision.json'), revision);
+	await writeText(join(directory, 'explanation.md'), revision.explanation);
+}
+
+async function reviewGame(
+	directory: string,
+	provider: ModelProvider,
+	model: BenchConfig['dreamer'],
+	request: ModelRequest,
+	onProgress?: (message: string) => void,
+): Promise<Revision> {
+	const attempts = model.provider === 'claude' ? 3 : 1;
+	for (let attempt = 1; ; attempt++) {
+		const response = await provider.complete(model, request);
+		let revision: Revision;
+		try {
+			revision =
+				model.provider === 'claude'
+					? parseClaudeRevision(response.value)
+					: parseRevision(response.value);
+		} catch (error) {
+			if (attempt === attempts) {
+				await writeJson(join(directory, 'dreamer-response.json'), response);
+				throw error;
+			}
+			await writeJson(join(directory, `dreamer-rejected-${attempt}.json`), response);
+			onProgress?.(`Invalid Dreamer response. Retrying review ${attempt + 1}/${attempts}.`);
+			continue;
+		}
+		await writeJson(join(directory, 'dreamer-response.json'), response);
+		return revision;
+	}
+}
+
 async function optionalJson(path: string): Promise<unknown> {
 	try {
 		return await readJson(path);
@@ -613,25 +680,15 @@ export async function runClimb(
 				options.onProgress?.(
 					`Dreamer reviewing game ${index + 1}, convention version ${state.currentVersion}`,
 				);
-				const response = await provider.complete(config.dreamer, request);
-				await writeJson(join(directory, 'dreamer-response.json'), response);
-				const revision = parseRevision(response.value);
-				await writeJson(join(directory, 'revision.json'), revision);
-				await writeText(join(directory, 'explanation.md'), revision.explanation);
-				if (revision.changed && revision.conventions !== config.conventions) {
-					const id = state.versions.length;
-					state.versions.push({
-						id,
-						parent: state.currentVersion,
-						iteration: index,
-						hash: conventionHash(revision.conventions!),
-						text: revision.conventions!,
-						explanation: revision.explanation,
-					});
-					state.currentVersion = id;
-				}
-				iteration.outputVersion = state.currentVersion;
-				iteration.status = 'completed';
+				const revision = await reviewGame(
+					directory,
+					provider,
+					config.dreamer,
+					request,
+					options.onProgress,
+				);
+				await writeRevision(directory, revision);
+				adoptRevision(state, iteration, revision);
 			} catch (error) {
 				iteration.error = errorMessage(error);
 				iteration.status = iteration.status === 'playing' ? 'game-failed' : 'dreamer-failed';

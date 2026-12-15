@@ -29,13 +29,19 @@ pnpm bench suite --resume .context/hanabi-bench/luna-high-v2 --concurrency 2
 
 Repeat `--model ID` to select several models. Explicit selection prevents an accidental launch of the entire roster. Each run freezes its inputs, checkpoints progress, preserves versioned conventions, and exports an intermediate `public-results.json`. The website export publishes completed-game metrics only; execution failures and retry details remain in local artifacts. The final self-improvement game shares its deck with both baseline conditions; the final Dreamer revision is archived without an extra evaluation game.
 
-For an infrastructure interruption during a self-improvement game, use `hanabi-bench suite --resume PATH --recover-interrupted --concurrency 4`. This retains every completed game and Dreamer revision, then retries the unfinished game on its original seed and convention version. The old attempt stays immutable; the new attempt records which completed iterations it inherited. Token totals count inherited work once and include interrupted calls. Recovery rejects completed games, strategy/format failures, Dreamer failures, and modified or unsafe artifacts. It cannot be combined with `--retry-failed`.
+For an infrastructure interruption during a self-improvement game, use `hanabi-bench suite --resume PATH --recover-interrupted --concurrency 4`. This retains every completed game and Dreamer revision, then retries the unfinished game on its original seed and convention version. The old attempt stays immutable; the new attempt records which completed iterations it inherited. Token totals count inherited work once and include interrupted calls. Recovery also handles a local Claude interruption that explicitly requires a fresh session. It never replays a completed game and cannot be combined with `--retry-failed`.
+
+Local Claude reviews accept a dangling comma or empty unfinished key at the end of a response and ignore unused null fields. All three required fields still undergo validation. A malformed review gets up to three attempts on the same game. Each rejected response is saved and its token usage counted. For a saved review that failed validation, `--recover-interrupted` can adopt a complete revision after the same checks without another model call. Missing or ambiguous revisions remain failed.
 
 For a Claude subscription limit during a rules-only or fixed-convention game, use `hanabi-bench suite --resume PATH --recover-interrupted` after the reset. The harness reconstructs the board and each player's conversation from the saved responses, verifies the interrupted request, and continues with that request. Token totals count each actual provider call once, including earlier attempts.
 
 Ordinary `suite --resume` preserves failed and completed jobs and continues pending ones. Add `--retry-failed` to explicitly retry execution failures with the same frozen seed and configuration. Completed losses are never retried. Self-improvement retries restart the entire trial with empty conventions. `suite-state.json` retains archived attempt outcomes, errors, usage, and artifact paths. Original directories stay under `jobs/`; retry directories are `attempts/<model>/<category>/<trial>/0001`, then `0002`, and so on. Official scores use the current attempt; token accounting includes every attempt.
 
 To pause without interrupting the active game or self-improvement trial, create `.pause-requested` inside the suite directory. The runner consumes it before scheduling more work, drains all active jobs, and leaves remaining jobs pending for an explicit resume.
+
+## Published results
+
+[The benchmark results](results/bench-data.json) contain the public scores, learning curves, and token totals. When updating the site, commit and push the matching `bench-data.json` and any related code changes to `btraut/hanabi`. Verify that the published download matches the committed data. Keep raw run directories, provider responses, and credentials out of Git.
 
 ## Combine results from multiple computers
 

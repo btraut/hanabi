@@ -92,6 +92,32 @@ describe('climb token reporting', () => {
 		});
 	});
 
+	it.each([2, 3])(
+		'meters every review after %i invalid Claude replies and never repeats the game',
+		async (failures) => {
+			const options = await fixture();
+			options.config.dreamer.provider = 'claude';
+			let reviews = 0;
+			const state = await runClimb({
+				...options,
+				provider: {
+					async complete(config, request) {
+						const response = await metered.complete(config, request);
+						if (config.provider === 'claude' && ++reviews <= failures)
+							return { ...response, value: { changed: true, conventions: 'incomplete' } };
+						return response;
+					},
+				},
+			});
+			expect(reviews).toBe(3);
+			expect(state.iterations).toHaveLength(1);
+			expect(state.iterations[0].status).toBe(failures === 2 ? 'completed' : 'dreamer-failed');
+			const report = await readClimbUsage(options.directory);
+			expect(report.totals.dreamer).toMatchObject({ calls: 3, totalTokens: 177 });
+			expect(report.totals.players.calls).toBe(state.iterations[0].result!.calls);
+		},
+	);
+
 	it('includes metered malformed reviews and distinguishes partial counters from genuine zero', async () => {
 		const options = await fixture();
 		await runClimb({

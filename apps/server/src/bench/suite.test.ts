@@ -820,6 +820,8 @@ describe('reproducible benchmark suite', () => {
 	});
 
 	it.each([
+		"Local Claude stopped: You've hit your weekly limit · resets Dec 13 at 9pm (America/Los_Angeles)",
+		"Local Claude stopped: API Error: Haiku 5.5 can't help with this. Start a new session to continue.",
 		'Local Codex request timed out.',
 		'Local Codex exited with code 1. WARN codex_models_manager::model_info: Unknown model metadata.',
 	])('recovers an interrupted game without replay or duplicated usage: %s', async (failure) => {
@@ -924,6 +926,55 @@ describe('reproducible benchmark suite', () => {
 		expect(provider.starts).toHaveLength(3);
 		expect(done.jobs.find((entry) => entry.id === job.id)?.attempts).toHaveLength(1);
 	});
+
+	it.each(['dangling key', 'null placeholder'])(
+		'recovers a saved Claude review with a %s without replaying the game',
+		async (format) => {
+			const f = await fixture();
+			f.inputs.models[0].config.provider = 'claude';
+			const provider = new FixtureProvider();
+			provider.failDreamer = true;
+			const failed = await runSuite({ directory: f.out, inputs: f.inputs, provider });
+			const job = failed.jobs.find((j) => j.status === 'failed')!;
+			const source = join(f.out, 'jobs', job.id);
+			const climb = (await readJson(join(source, 'state.json'))) as ClimbState;
+			const dir = join(source, 'iterations/0000');
+			const revision = {
+				changed: true,
+				conventions: 'Saved text',
+				explanation: 'Saved explanation',
+			};
+			const value =
+				format === 'dangling key'
+					? JSON.stringify(revision).slice(0, -1) + ',"}'
+					: { ...revision, placeholder: null };
+			const error =
+				format === 'dangling key'
+					? 'Model response must be a JSON object.'
+					: 'Dreamer must return changed, conventions, and explanation.';
+			climb.iterations[0].error = error;
+			await writeJson(join(source, 'state.json'), climb);
+			await writeJson(join(dir, 'error.json'), { error });
+			await writeJson(join(dir, 'dreamer-response.json'), { value, durationMs: 0 });
+			const resumed = new FixtureProvider();
+			const done = await runSuite({
+				directory: f.out,
+				resume: true,
+				recoverInterrupted: true,
+				provider: resumed,
+			});
+			expect(done.jobs.every((j) => j.status === 'completed')).toBe(true);
+			expect(resumed.starts).toHaveLength(3);
+			expect(resumed.dreams).toBe(3);
+			expect(await readJson(join(source, 'state.json'))).toEqual(climb);
+			const target = join(f.out, 'attempts', job.id, '0001');
+			expect(await readJson(join(target, 'iterations/0000/revision.json'))).toEqual(revision);
+			expect(await readFile(join(target, 'iterations/0001/game/conventions.md'), 'utf8')).toBe(
+				'Saved text',
+			);
+			expect(publicSuiteReport(done).tokenUsage.dreamer.calls).toBe(4);
+		},
+	);
 
 	it('rejects recovery of Dreamer failures and leaves suite metadata unchanged', async () => {
 		const f = await fixture();

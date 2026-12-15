@@ -113,11 +113,9 @@ export function summarizeClimbUsage(iterations: IterationUsage[]): ClimbUsageRep
 	};
 }
 
-async function subdirectories(path: string) {
+async function directoryEntries(path: string) {
 	try {
-		return (await readdir(path, { withFileTypes: true }))
-			.filter((x) => x.isDirectory())
-			.map((x) => x.name);
+		return await readdir(path, { withFileTypes: true });
 	} catch (error) {
 		if ((error as NodeJS.ErrnoException).code === 'ENOENT') return [];
 		throw error;
@@ -149,9 +147,11 @@ async function playerUsage(path: string, result?: GameResult) {
 	// Legacy aggregate counters defaulted missing fields to zero. The per-call files
 	// distinguish an actual zero from a missing counter and survive interrupted games.
 	const callDir = join(path, 'game', 'private', 'calls');
-	const calls = (await subdirectories(callDir)).filter((name) => /^\d+$/.test(name));
+	const calls = (await directoryEntries(callDir)).filter(
+		(entry) => entry.isDirectory() && /^\d+$/.test(entry.name),
+	);
 	const entries: TokenUsage[] = [];
-	for (const call of calls) {
+	for (const { name: call } of calls) {
 		if (await fileExists(join(callDir, call, 'replayed.json'))) continue;
 		entries.push(responseUsage(await optionalJson(join(callDir, call, 'response.json'))));
 	}
@@ -184,12 +184,17 @@ export async function readIterationUsage(
 	const requested = response !== null || (await fileExists(join(path, 'dreamer-request.json')));
 	const dreamerCalls =
 		requested || iteration.status === 'completed' ? [responseUsage(response)] : [];
-	// Manual recovery archives contain copies of the canonical retry response.
-	// Each recorded retry implies one additional attempt whose usage was lost.
-	for (const name of (await subdirectories(path)).filter((name) =>
-		name.startsWith('dreamer-recovery-'),
-	)) {
-		if (await fileExists(join(path, name, 'attempt.json'))) dreamerCalls.push(responseUsage(null));
+	for (const entry of await directoryEntries(path)) {
+		if (entry.isFile() && /^dreamer-rejected-\d+\.json$/.test(entry.name))
+			dreamerCalls.push(responseUsage(await readJson(join(path, entry.name))));
+		// Manual recovery archives contain copies of the canonical retry response.
+		// Each recorded retry implies one additional attempt whose usage was lost.
+		if (
+			entry.isDirectory() &&
+			entry.name.startsWith('dreamer-recovery-') &&
+			(await fileExists(join(path, entry.name, 'attempt.json')))
+		)
+			dreamerCalls.push(responseUsage(null));
 	}
 	return { index: iteration.index, ...byRole(players, sumUsage(dreamerCalls)) };
 }

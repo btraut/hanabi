@@ -6,8 +6,14 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { claudeResetTime } from './claudeReset.js';
 import { isDeepStrictEqual } from 'node:util';
 import type { BenchConfig } from './config.js';
-import { parseClimbState, type ClimbState } from './experiments.js';
-import { conventionHash, numberedPath, readJson, writeJson } from './storage.js';
+import {
+	adoptRevision,
+	parseClaudeRevision,
+	parseClimbState,
+	writeRevision,
+	type ClimbState,
+} from './experiments.js';
+import { conventionHash, numberedPath, readJson, writeJson, writeText } from './storage.js';
 import type { GameResult } from './run.js';
 import type { ModelResponse } from './provider.js';
 
@@ -18,6 +24,7 @@ export interface TrialRecoveryPlan {
 	climb: ClimbState;
 	completedIterations: number;
 	sourceHash: string;
+	review?: ReturnType<typeof parseClaudeRevision>;
 }
 
 async function noSymlinks(path: string): Promise<void> {
@@ -162,18 +169,42 @@ export async function planTrialRecovery(options: {
 		)
 	)
 		throw new Error('Recovery climb does not match the frozen suite job.');
+	const error = tail?.result?.error ?? '';
+	const interrupted =
+		tail?.status === 'game-failed' &&
+		tail.result?.status === 'failed' &&
+		tail.result.finishedReason === null &&
+		(/(?:^Local Codex exited with code (?:[1-9]\d*|null)\.|usage limit|quota|\b429\b|403 Forbidden|timed out|timeout|cancelled|canceled|ECONN|ETIMEDOUT|websocket|network|connection)/i.test(
+			error,
+		) ||
+			/^Local Claude stopped: (?:You've hit your .+ limit\b|API Error: .+ Start a new session to continue\.)/.test(
+				error,
+			));
+	let review: TrialRecoveryPlan['review'];
+	if (
+		tail?.status === 'dreamer-failed' &&
+		tail.result?.status === 'completed' &&
+		original.config.dreamer.provider === 'claude' &&
+		(tail.error === 'Model response must be a JSON object.' ||
+			tail.error === 'Dreamer must return changed, conventions, and explanation.')
+	) {
+		const dir = numberedPath(join(source, 'iterations'), tail.index);
+		const request = (await readJson(join(dir, 'dreamer-request.json'))) as { model: unknown };
+		if (
+			!isDeepStrictEqual(request.model, original.config.dreamer) ||
+			!isDeepStrictEqual(await readJson(join(dir, 'error.json')), { error: tail.error })
+		)
+			throw new Error('Saved Dreamer request or error disagrees with its checkpoint.');
+		const response = (await readJson(join(dir, 'dreamer-response.json'))) as ModelResponse;
+		review = parseClaudeRevision(response.value);
+	}
 	if (
 		!tail ||
-		tail.status !== 'game-failed' ||
-		tail.result?.status !== 'failed' ||
-		tail.result.finishedReason !== null ||
-		!/(?:^Local Codex exited with code (?:[1-9]\d*|null)\.|usage limit|quota|\b429\b|403 Forbidden|timed out|timeout|cancelled|canceled|ECONN|ETIMEDOUT|websocket|network|connection)/i.test(
-			tail.result.error ?? '',
-		) ||
+		(!interrupted && !review) ||
 		original.iterations.slice(0, -1).some((iteration) => iteration.status !== 'completed')
 	)
 		throw new Error(
-			'Recovery requires an unfinished game interrupted by a provider or infrastructure error; completed games and Dreamer failures cannot be replayed.',
+			'Recovery requires an unfinished game interrupted by a provider or a complete, recoverable Claude review.',
 		);
 	for (const iteration of original.iterations) {
 		const game = join(source, 'iterations', String(iteration.index).padStart(4, '0'), 'game');
@@ -181,17 +212,18 @@ export async function planTrialRecovery(options: {
 			throw new Error('Recovery result artifact disagrees with its checkpoint.');
 	}
 	const climb = structuredClone(original);
-	climb.iterations.pop();
-	const completedIterations = climb.iterations.length;
-	// The interrupted game cannot have committed a convention revision.
+
 	if (climb.currentVersion !== tail.conventionVersion)
 		throw new Error('Recovery convention lineage changed during the interrupted game.');
+	if (review) adoptRevision(climb, climb.iterations.at(-1)!, review);
+	else climb.iterations.pop();
 	return {
 		root,
 		source,
 		target,
 		climb,
-		completedIterations,
+		completedIterations: climb.iterations.length,
+		review,
 		sourceHash: conventionHash(JSON.stringify(original)),
 	};
 }
@@ -247,16 +279,6 @@ export async function materializeTrialRecovery(plan: TrialRecoveryPlan): Promise
 			/* An existing directory is never overwritten to repair missing metadata. */
 		}
 		if (!valid) throw new Error('Existing recovery directory does not match the prepared trial.');
-		for (const part of [
-			'versions',
-			...Array.from({ length: plan.completedIterations }, (_, index) =>
-				join('iterations', String(index).padStart(4, '0')),
-			),
-		]) {
-			if (!(await sameTree(join(plan.source, part), join(plan.target, part))))
-				throw new Error('Existing recovery artifacts do not match the preserved prefix.');
-		}
-		return;
 	}
 	const parent = dirname(plan.target);
 	await mkdir(parent, { recursive: true });
@@ -279,8 +301,23 @@ export async function materializeTrialRecovery(plan: TrialRecoveryPlan): Promise
 			force: false,
 			mode: constants.COPYFILE_FICLONE,
 		});
+		if (plan.review) {
+			const tail = plan.climb.iterations.at(-1)!;
+			const dir = numberedPath(join(staging, 'iterations'), tail.index);
+			await rename(join(dir, 'error.json'), join(dir, 'original-error.json'));
+			await writeRevision(dir, plan.review);
+			if (tail.outputVersion !== tail.conventionVersion) {
+				const version = plan.climb.versions[plan.climb.currentVersion];
+				await writeText(numberedPath(join(staging, 'versions'), version.id) + '.md', version.text);
+			}
+		}
 		await writeJson(join(staging, 'state.json'), plan.climb);
 		await writeJson(join(staging, 'recovery.json'), marker);
+		if (exists) {
+			if (!(await sameTree(staging, plan.target)))
+				throw new Error('Existing recovery artifacts do not match the preserved prefix.');
+			return;
+		}
 		await rename(staging, plan.target);
 	} finally {
 		await rm(staging, { recursive: true, force: true });
