@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { BenchGame, type BenchObservation, type BenchTranscript } from './engine.js';
 import type { BenchmarkReport, ClimbState } from './experiments.js';
 import type { GameResult } from './run.js';
+import { conventionHash } from './storage.js';
 
 const root = fileURLToPath(new URL('../../../../', import.meta.url));
 const launcher = join(root, 'scripts/hanabi-bench.mjs');
@@ -75,6 +76,21 @@ describe('Hanabi Bench CLI subprocess integration', () => {
 		await rm(directory, { recursive: true, force: true });
 	});
 
+	it('requires explicit resume and one recovery mode', async () => {
+		const missing = await run(['suite', '--recover-interrupted']);
+		expect(missing.code).toBe(1);
+		expect(missing.stderr).toContain('--recover-interrupted requires --resume');
+		const both = await run([
+			'suite',
+			'--resume',
+			directory,
+			'--recover-interrupted',
+			'--retry-failed',
+		]);
+		expect(both.code).toBe(1);
+		expect(both.stderr).toContain('not both');
+	});
+
 	it('prints help and complete variant rules without creating run artifacts', async () => {
 		const help = await run(['--help']);
 		expect(help.code, help.stderr).toBe(0);
@@ -82,6 +98,7 @@ describe('Hanabi Bench CLI subprocess integration', () => {
 		expect(help.stdout).toContain('local authenticated Codex');
 		expect(help.stdout).toContain('pnpm bench review PATH [--port N] [--no-open]');
 		expect(help.stdout).toContain('[--watch]');
+		expect(help.stdout).toContain('--recover-interrupted');
 		const rules = await run([
 			'rules',
 			'--players',
@@ -95,6 +112,10 @@ describe('Hanabi Bench CLI subprocess integration', () => {
 		expect(rules.stdout).toContain('Rainbow cards match every allowed color clue');
 		expect(rules.stdout).toContain('Black Powder cards match rank clues only');
 		expect(rules.stdout).toContain('Critical game over is enabled');
+		const standard = await run(['rules']);
+		expect(standard.code, standard.stderr).toBe(0);
+		expect(standard.stdout).toContain('Critical game over is disabled');
+		expect(help.stdout).toContain('Games continue after critical-card losses by default.');
 		expect(await readdir(directory)).toEqual(['scripted.json']);
 	}, 20_000);
 
@@ -104,7 +125,7 @@ describe('Hanabi Bench CLI subprocess integration', () => {
 			seed: 'cli-manual',
 			playerCount: 3,
 			ruleSet: '5-color',
-			criticalGameOver: true,
+			criticalGameOver: false,
 			allowDragging: false,
 		});
 		const clue = expected.legalActions('player-1').find(({ action }) => action.type === 'clue')!;
@@ -254,7 +275,7 @@ describe('Hanabi Bench CLI subprocess integration', () => {
 		const raw = await json<Record<string, unknown>>(config);
 		await writeFile(
 			rulesOnly,
-			JSON.stringify({ ...raw, name: 'scripted-rules-only', conventions: null }),
+			JSON.stringify({ ...raw, name: 'scripted-with-conventions', conventions: 'Discard oldest.' }),
 		);
 		const result = await run([
 			'eval',
@@ -304,7 +325,13 @@ describe('Hanabi Bench CLI subprocess integration', () => {
 			out,
 		]);
 		expect(first.code, first.stderr).toBe(0);
-		expect(lastOutput(first)).toEqual({ directory: out, iterations: 1, currentVersion: 0 });
+		expect(lastOutput(first)).toMatchObject({
+			directory: out,
+			iterations: 1,
+			currentVersion: 0,
+			tokenUsage: { combined: { totalTokens: null } },
+		});
+		expect(first.stderr).toContain('Game 1 tokens:');
 		const before = await json<ClimbState>(join(out, 'state.json'));
 		expect(before.iterations).toHaveLength(1);
 		expect(before.iterations[0]).toMatchObject({
@@ -319,7 +346,12 @@ describe('Hanabi Bench CLI subprocess integration', () => {
 		const firstGame = await readFile(join(out, 'iterations/0000/game/transcript.json'), 'utf8');
 		const resumed = await run(['climb', '--resume', out, '--games', '1']);
 		expect(resumed.code, resumed.stderr).toBe(0);
-		expect(lastOutput(resumed)).toEqual({ directory: out, iterations: 2, currentVersion: 0 });
+		expect(lastOutput(resumed)).toMatchObject({ directory: out, iterations: 2, currentVersion: 0 });
+		const usage = await run(['usage', out, '--json']);
+		expect(usage.code, usage.stderr).toBe(0);
+		expect(lastOutput(usage)).toEqual(
+			(await json<{ tokenUsage: unknown }>(join(out, 'report.json'))).tokenUsage,
+		);
 		const after = await json<ClimbState>(join(out, 'state.json'));
 		expect(after.iterations).toHaveLength(2);
 		expect(after.iterations[1]).toMatchObject({
@@ -340,6 +372,88 @@ describe('Hanabi Bench CLI subprocess integration', () => {
 		await expect(access(join(out, '.running'))).rejects.toMatchObject({ code: 'ENOENT' });
 	}, 20_000);
 
+	it('plans and executes a frozen offline suite, then resumes without replacing artifacts', async () => {
+		const conventions = 'Give explicit clues.';
+		const manifest = join(directory, 'suite.json');
+		const out = join(directory, 'suite-run');
+		await writeFile(join(directory, 'conventions.md'), conventions);
+		await writeFile(
+			join(directory, 'seeds.json'),
+			JSON.stringify({
+				version: 1,
+				trials: [{ id: 'trial-01', seeds: ['cli-practice', 'cli-matched-final'] }],
+			}),
+		);
+		await writeFile(
+			manifest,
+			JSON.stringify({
+				version: 1,
+				id: 'cli-test',
+				trials: 1,
+				gamesPerTrial: 2,
+				game: { playerCount: 3, ruleSet: '5-color', criticalGameOver: true, allowDragging: false },
+				conventionsFile: 'conventions.md',
+				conventionsSha256: conventionHash(conventions),
+				seedFile: 'seeds.json',
+				models: [
+					{
+						id: 'offline',
+						label: 'Offline',
+						family: 'Test',
+						provider: 'scripted',
+						model: 'scripted',
+						effort: 'high',
+					},
+				],
+			}),
+		);
+		const args = [
+			'suite',
+			'--manifest',
+			manifest,
+			'--model',
+			'offline',
+			'--out',
+			out,
+			'--concurrency',
+			'3',
+		];
+		const plan = await run([...args, '--dry-run']);
+		expect(plan.code, plan.stderr).toBe(0);
+		expect(lastOutput(plan)).toMatchObject({
+			kind: 'suite-plan',
+			totalGames: 4,
+			dreamerCalls: 2,
+			concurrency: 3,
+		});
+		await expect(access(out)).rejects.toMatchObject({ code: 'ENOENT' });
+		const missingModel = await run(['suite', '--manifest', manifest, '--out', out]);
+		expect(missingModel.code).toBe(1);
+		expect(missingModel.stderr).toContain('--model ID');
+		const result = await run(args);
+		expect(result.code, result.stderr).toBe(0);
+		expect(lastOutput(result)).toMatchObject({ status: 'completed', allGames: { completed: 4 } });
+		const report = await readFile(join(out, 'public-results.json'), 'utf8');
+		expect(report).not.toContain('cli-matched-final');
+		const resumed = await run(['suite', '--resume', out, '--retry-failed', '--concurrency', '2']);
+		expect(resumed.code, resumed.stderr).toBe(0);
+		expect(await readFile(join(out, 'public-results.json'), 'utf8')).toBe(report);
+		const invalidRetry = await run([
+			'suite',
+			'--retry-failed',
+			'--out',
+			join(directory, 'invalid-retry'),
+		]);
+		expect(invalidRetry.code).toBe(1);
+		expect(invalidRetry.stderr).toContain('--retry-failed requires --resume');
+		await expect(access(join(directory, 'invalid-retry'))).rejects.toMatchObject({
+			code: 'ENOENT',
+		});
+		const invalidResume = await run(['suite', '--resume', out, '--model', 'offline']);
+		expect(invalidResume.code).toBe(1);
+		expect(invalidResume.stderr).toContain('saved inputs');
+	}, 20_000);
+
 	it('rejects invalid flags, counts, configuration, and duplicate names before creating output', async () => {
 		const invalidConfig = join(directory, 'invalid.json');
 		await writeFile(invalidConfig, JSON.stringify({ unexpected: true }));
@@ -349,6 +463,11 @@ describe('Hanabi Bench CLI subprocess integration', () => {
 			['run', '--config', config, 'unexpected-position'],
 			['eval', '--config', config, '--games', '0'],
 			['eval', '--config', config, '--games', '1.5'],
+			['suite', '--concurrency', '0'],
+			['suite', '--concurrency', '1.5'],
+			['suite', '--concurrency', 'NaN'],
+			['suite', '--concurrency', '9007199254740992'],
+			['run', '--config', config, '--concurrency', '2'],
 			['play', '--players', '6'],
 			['play', '--no-movement'],
 			['play', '--rules', 'invalid'],

@@ -1,0 +1,138 @@
+{
+	"id": "hanabi-bench-v2",
+	"version": 1,
+	"trials": 10,
+	"gamesPerTrial": 10,
+	"game": {
+		"playerCount": 3,
+		"ruleSet": "5-color",
+		"criticalGameOver": false,
+		"allowDragging": false
+	},
+	"conventionsFile": "conventions/benchmark-v1.md",
+	"conventionsSha256": "37755ab6cda3e8acb45232b1bd52651545ca629bdbea801350b1cd2793b1fda7",
+	"seedFile": "seeds/v1.json",
+	"seedFileSha256": "824707d246c7e3ef2612297df4013a2be8aee9404b7a657015cf77a989022b22",
+	"models": [
+		{
+			"id": "gpt-6-luna-high",
+			"label": "GPT 6 Luna",
+			"family": "GPT",
+			"provider": "codex",
+			"model": "gpt-6-luna",
+			"effort": "high",
+			"timeoutMs": 900000,
+			"options": {}
+		},
+		{
+			"id": "gpt-6.1-terra-high",
+			"label": "GPT 6.1 Terra",
+			"family": "GPT",
+			"provider": "codex",
+			"model": "gpt-6.1-terra",
+			"effort": "high",
+			"timeoutMs": 900000,
+			"options": {}
+		},
+		{
+			"id": "gpt-6.1-sol-high",
+			"label": "GPT 6.1 Sol",
+			"family": "GPT",
+			"provider": "codex",
+			"model": "gpt-6.1-sol",
+			"effort": "high",
+			"timeoutMs": 900000,
+			"options": {}
+		},
+		{
+			"id": "gpt-6.2-sol-high",
+			"label": "GPT 6.2 Sol",
+			"family": "GPT",
+			"provider": "codex",
+			"model": "gpt-6.2-sol",
+			"effort": "high",
+			"timeoutMs": 900000,
+			"options": {}
+		},
+		{
+			"id": "gpt-6.2-astra-high",
+			"label": "GPT 6.2 Astra",
+			"family": "GPT",
+			"provider": "codex",
+			"model": "gpt-6.2-astra",
+			"effort": "high",
+			"timeoutMs": 900000,
+			"options": {}
+		},
+		{
+			"id": "gpt-6.3-astra-high",
+			"label": "GPT 6.3 Astra",
+			"family": "GPT",
+			"provider": "codex",
+			"model": "gpt-6.3-astra",
+			"effort": "high",
+			"timeoutMs": 900000,
+			"options": {}
+		},
+		{
+			"id": "claude-opus-5-5-high",
+			"label": "Claude Opus 5.5",
+			"family": "Claude",
+			"provider": "claude",
+			"model": "claude-opus-5-5",
+			"effort": "high",
+			"timeoutMs": 900000,
+			"options": {}
+		},
+		{
+			"id": "claude-sonnet-5-5-high",
+			"label": "Claude Sonnet 5.5",
+			"family": "Claude",
+			"provider": "claude",
+			"model": "claude-sonnet-5-5",
+			"effort": "high",
+			"timeoutMs": 900000,
+			"options": {}
+		},
+		{
+			"id": "claude-haiku-5-5-high",
+			"label": "Claude Haiku 5.5",
+			"family": "Claude",
+			"provider": "claude",
+			"model": "claude-haiku-5-5",
+			"effort": "high",
+			"timeoutMs": 900000,
+			"options": {}
+		},
+		{
+			"id": "gemini-4-carbon-high",
+			"label": "Gemini 4 Carbon",
+			"family": "Gemini",
+			"provider": "google",
+			"model": "gemini-4-carbon",
+			"effort": "high",
+			"timeoutMs": 900000,
+			"options": {}
+		},
+		{
+			"id": "gemini-4-neon-high",
+			"label": "Gemini 4 Neon",
+			"family": "Gemini",
+			"provider": "google",
+			"model": "gemini-4-neon",
+			"effort": "high",
+			"timeoutMs": 900000,
+			"options": {}
+		},
+		{
+			"id": "gemini-4-hydrogen-high",
+			"label": "Gemini 4 Hydrogen",
+			"family": "Gemini",
+			"provider": "google",
+			"model": "gemini-4-hydrogen",
+			"effort": "high",
+			"timeoutMs": 900000,
+			"options": {}
+		}
+	]
+}

@@ -116,8 +116,16 @@ function Reasoning({ game, cursor }: { game: ReviewGame; cursor: number }) {
 	);
 }
 
-function GameReview({ game, header }: { game: ReviewGame; header: ReactNode }) {
-	const [follow, setFollow] = useState(true);
+export function GameReview({
+	game,
+	header,
+	archived = false,
+}: {
+	game: ReviewGame;
+	header: ReactNode;
+	archived?: boolean;
+}) {
+	const [follow, setFollow] = useState(!archived);
 	const [position, setPosition] = useState(0);
 	const cursor = follow
 		? game.transcript.moves.length
@@ -136,17 +144,19 @@ function GameReview({ game, header }: { game: ReviewGame; header: ReactNode }) {
 			headerContent={
 				<>
 					{header}
-					<label className="bench-follow">
-						<input
-							type="checkbox"
-							checked={follow}
-							onChange={(event) => {
-								setPosition(cursor);
-								setFollow(event.target.checked);
-							}}
-						/>
-						Follow latest moves
-					</label>
+					{!archived && (
+						<label className="bench-follow">
+							<input
+								type="checkbox"
+								checked={follow}
+								onChange={(event) => {
+									setPosition(cursor);
+									setFollow(event.target.checked);
+								}}
+							/>
+							Follow latest moves
+						</label>
+					)}
 				</>
 			}
 			activityDetails={

@@ -1,6 +1,6 @@
 {
 	"name": "scripted-smoke",
-	"game": { "ruleSet": "5-color", "criticalGameOver": true, "allowDragging": false },
+	"game": { "ruleSet": "5-color", "criticalGameOver": false, "allowDragging": false },
 	"players": [
 		{ "provider": "scripted", "model": "scripted", "effort": "none" },
 		{ "provider": "scripted", "model": "scripted", "effort": "none" },

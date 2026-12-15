@@ -49,12 +49,19 @@ if (args[0] === 'debug') {
     const catalog = JSON.parse(fs.readFileSync(JSON.parse(settings.model_catalog_json), 'utf8'));
     const instructions = fs.readFileSync(JSON.parse(settings.model_instructions_file), 'utf8');
     fs.writeFileSync(${JSON.stringify(join(directory, 'started'))}, process.cwd());
-    if (mode === 'invalid') fs.writeFileSync(output, 'not JSON');
-    else if (mode === 'array') fs.writeFileSync(output, '[]');
+    if (mode === 'invalid' || mode === 'reconnect-invalid') fs.writeFileSync(output, 'not JSON');
+    else if (mode === 'array' || mode === 'reconnect-array') fs.writeFileSync(output, '[]');
     else fs.writeFileSync(output, JSON.stringify({ actionId: 'action-1', args, input: JSON.parse(input), settings, catalog, instructions, directory: process.cwd(), codexHome: process.env.CODEX_HOME, authTarget: fs.readlinkSync(require('node:path').join(process.env.CODEX_HOME, 'auth.json')), authLockTarget: fs.readlinkSync(require('node:path').join(process.env.CODEX_HOME, 'auth.lock')), apiKeyPresent: !!process.env.OPENAI_API_KEY, threadIdPresent: !!process.env.CODEX_THREAD_ID }));
-    if (mode === 'tool') process.stdout.write(JSON.stringify({type:'item.completed', item:{type:'command_execution'}}) + '\\n');
+    if (mode.startsWith('reconnect') || mode === 'error-only') {
+      process.stdout.write(JSON.stringify({type:'error',message:'Reconnecting... 1/5 (403 transport interrupted)'}) + '\\n');
+      process.stdout.write(JSON.stringify({type:'error',message:'Reconnecting... 2/5 (403 transport interrupted)'}) + '\\n');
+    }
+    if (mode === 'tool' || mode === 'reconnect-tool') process.stdout.write(JSON.stringify({type:'item.completed', item:{type:'command_execution'}}) + '\\n');
+    if (mode === 'search' || mode === 'reconnect-search') process.stdout.write(JSON.stringify({type:'item.completed', item:{type:'web_search'}}) + '\\n');
+    if (mode === 'reconnect-compaction') process.stdout.write(JSON.stringify({type:'thread.compacted'}) + '\\n');
     if (mode === 'turn-failed') process.stdout.write(JSON.stringify({type:'turn.failed',error:{message:'quota exceeded'}}) + '\\n');
-    process.stdout.write(JSON.stringify({type:'turn.completed', usage:{input_tokens:123,output_tokens:45,cached_input_tokens:12}}) + '\\n');
+    if (mode !== 'error-only') process.stdout.write(JSON.stringify({type:'turn.completed', usage:{input_tokens:123,output_tokens:45,cached_input_tokens:12}}) + '\\n');
+    if (mode === 'error-after-complete') process.stdout.write(JSON.stringify({type:'error',message:'connection failed after completion'}) + '\\n');
   });
 }
 `,
@@ -102,6 +109,7 @@ describe('local Codex provider', () => {
 		};
 		expect(value.input).toEqual(request.messages);
 		expect(value.instructions).toContain(request.instructions);
+		expect(value.instructions).toContain('Never access the internet for any reason.');
 		expect(value.args).toEqual(
 			expect.arrayContaining([
 				'--ignore-user-config',
@@ -113,6 +121,7 @@ describe('local Codex provider', () => {
 			]),
 		);
 		expect(value.settings).toMatchObject({
+			web_search: '"disabled"',
 			'features.shell_tool': 'false',
 			'features.plugins': 'false',
 			'features.apps': 'false',
@@ -125,6 +134,7 @@ describe('local Codex provider', () => {
 		});
 		expect(value.catalog.models[0]).toMatchObject({
 			slug: config.model,
+			supports_search_tool: false,
 			shell_type: 'disabled',
 			apply_patch_tool_type: null,
 			experimental_supported_tools: [],
@@ -144,15 +154,32 @@ describe('local Codex provider', () => {
 		await expect(readFile(join(value.directory, 'instructions.txt'))).rejects.toThrow();
 	});
 
-	it.each(['invalid', 'array', 'tool', 'turn-failed'])(
-		'rejects %s output and removes temporary files',
-		async (mode) => {
-			const { provider, directory } = await fixture(mode);
-			await expect(provider.complete(config, request)).rejects.toThrow(/Local Codex/);
-			const working = await readFile(join(directory, 'started'), 'utf8');
-			await expect(readFile(join(working, 'instructions.txt'))).rejects.toThrow();
-		},
-	);
+	it('accepts reconnect errors followed by successful completion and a valid response, preserving usage', async () => {
+		const { provider } = await fixture('reconnect');
+		const response = await provider.complete(config, request);
+		expect(response.value).toHaveProperty('actionId', 'action-1');
+		expect(response.usage).toEqual({ inputTokens: 123, outputTokens: 45, cachedInputTokens: 12 });
+	});
+
+	it.each([
+		'invalid',
+		'array',
+		'tool',
+		'search',
+		'turn-failed',
+		'error-only',
+		'error-after-complete',
+		'reconnect-invalid',
+		'reconnect-array',
+		'reconnect-tool',
+		'reconnect-search',
+		'reconnect-compaction',
+	])('rejects %s output and removes temporary files', async (mode) => {
+		const { provider, directory } = await fixture(mode);
+		await expect(provider.complete(config, request)).rejects.toThrow(/Local Codex/);
+		const working = await readFile(join(directory, 'started'), 'utf8');
+		await expect(readFile(join(working, 'instructions.txt'))).rejects.toThrow();
+	});
 
 	it('reports nonzero exit errors', async () => {
 		const { provider } = await fixture('failure');

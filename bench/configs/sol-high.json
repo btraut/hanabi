@@ -1,6 +1,6 @@
 {
 	"name": "three-player-sol-high",
-	"game": { "ruleSet": "5-color", "criticalGameOver": true, "allowDragging": false },
+	"game": { "ruleSet": "5-color", "criticalGameOver": false, "allowDragging": false },
 	"players": [
 		{ "provider": "codex", "model": "gpt-6.1-sol", "effort": "high" },
 		{ "provider": "codex", "model": "gpt-6.1-sol", "effort": "high" },

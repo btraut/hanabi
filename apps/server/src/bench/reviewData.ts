@@ -90,6 +90,7 @@ function readLogs(playerId: string, value: unknown): BenchReviewLog[] {
 export async function readReviewSnapshot(
 	directory: string,
 	selectedId?: string,
+	transcriptId?: string,
 ): Promise<BenchReviewSnapshot> {
 	try {
 		directory = await realpath(directory);
@@ -149,7 +150,7 @@ export async function readReviewSnapshot(
 					`Player ${index + 1} · ${String(model.model)} / ${String(model.effort)}`;
 			});
 		}
-		const transcript = toReviewTranscript(raw, `${directory}/${id}`, names);
+		const transcript = toReviewTranscript(raw, transcriptId ?? `${directory}/${id}`, names);
 		const logs: BenchReviewLog[] = [];
 		for (const playerId of transcript.turnOrder) {
 			const value = await optionalJson(directory, join(path, 'private', `${playerId}.json`));

@@ -1,10 +1,10 @@
-import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { HANABI_RULE_SETS } from '@hanabi/shared';
 import { afterEach, describe, expect, it } from 'vitest';
-import { DEFAULT_CONVENTIONS, loadConfig, parseConfig } from './config.js';
+import { loadConfig, parseConfig } from './config.js';
 
 const directories: string[] = [];
 
@@ -21,11 +21,56 @@ afterEach(async () => {
 });
 
 describe('Hanabi Bench configuration', () => {
-	it('defaults to three local Sol high players with independent settings and minimal conventions', async () => {
+	it.each(['openai', 'anthropic', 'google'])(
+		'accepts explicit %s API model settings',
+		async (provider) => {
+			const config = await parseConfig({
+				players: [
+					{
+						provider,
+						model: 'explicit-model',
+						effort: 'high',
+						options: { maxOutputTokens: 32768 },
+					},
+					{},
+				],
+			});
+			expect(config.players[0]).toMatchObject({
+				provider,
+				model: 'explicit-model',
+				effort: 'high',
+				options: { maxOutputTokens: 32768 },
+			});
+		},
+	);
+
+	it.each([
+		[{ provider: 'openai' }, 'model must be a nonempty string'],
+		[{ provider: 'anthropic' }, 'model must be a nonempty string'],
+		[{ provider: 'google' }, 'model must be a nonempty string'],
+		[
+			{ provider: 'anthropic', model: 'claude-opus-5-5', effort: 'minimal' },
+			'effort is unsupported',
+		],
+		[{ provider: 'google', model: 'gemini-4-carbon', effort: 'max' }, 'effort is unsupported'],
+		[{ provider: 'openai', model: 'gpt-6.2-sol', effort: 'ultra' }, 'effort is unsupported'],
+		[
+			{ provider: 'google', model: 'gemini-4-carbon', options: { serviceTier: 'priority' } },
+			'Unknown',
+		],
+		[
+			{ provider: 'anthropic', model: 'claude-opus-5-5', options: { maxOutputTokens: 0 } },
+			'positive safe integer',
+		],
+		[{ provider: 'openai', model: 'gpt-6.2-sol', options: { apiKey: 'secret' } }, 'Unknown'],
+	])('rejects unsupported API settings %j', async (player, message) => {
+		await expect(parseConfig({ players: [player, {}] })).rejects.toThrow(String(message));
+	});
+	it('defaults to three local Sol high players with independent settings and no conventions', async () => {
 		const config = await parseConfig({});
 		expect(config.game).toEqual({
 			ruleSet: '5-color',
-			criticalGameOver: true,
+			criticalGameOver: false,
 			allowDragging: false,
 		});
 		expect(config.players).toHaveLength(3);
@@ -35,7 +80,7 @@ describe('Hanabi Bench configuration', () => {
 			effort: 'high',
 			timeoutMs: 300_000,
 		});
-		expect(config.conventions).toBe(DEFAULT_CONVENTIONS);
+		expect(config.conventions).toBe('');
 		expect(config.discussion).toBe(false);
 		config.players[0].model = 'different-model';
 		expect(config.players[1].model).toBe('gpt-6.1-sol');
@@ -163,7 +208,11 @@ describe('Hanabi Bench configuration', () => {
 			const filename = fileURLToPath(new URL(`../../../../bench/configs/${name}`, import.meta.url));
 			const config = await loadConfig(filename);
 			expect(config.players).toHaveLength(3);
-			expect(config.conventions).toBe(name.includes('rules-only') ? '' : DEFAULT_CONVENTIONS);
+			expect(config.game.criticalGameOver).toBe(false);
+			const minimal = new URL('../../../../bench/conventions/minimal.md', import.meta.url);
+			expect(config.conventions).toBe(
+				name.includes('rules-only') ? '' : await readFile(minimal, 'utf8'),
+			);
 		},
 	);
 });

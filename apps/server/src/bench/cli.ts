@@ -7,8 +7,17 @@ import { pathToFileURL } from 'node:url';
 import { getHanabiScore, isHanabiRuleSet, type DebugPlayerAction } from '@hanabi/shared';
 import { loadConfig, parseConfig } from './config.js';
 import { BenchGame, type BenchTranscript } from './engine.js';
-import { runBenchmark, runClimb } from './experiments.js';
+import {
+	readClimbUsage,
+	runBenchmark,
+	runClimb,
+	type ClimbState,
+	type ClimbUsageReport,
+	type IterationUsage,
+	type TokenUsage,
+} from './experiments.js';
 import { objectResponse, runGame } from './run.js';
+import { loadSuite, publicSuiteReport, runSuite, suitePlan } from './suite.js';
 import { createRunDirectory, errorMessage, readJson, writeJson } from './storage.js';
 
 const HELP = `Hanabi Bench — headless play, model evaluation, and convention experiments
@@ -19,22 +28,58 @@ pnpm bench run [--config FILE] [--seed SEED] [--out DIR] [--watch]
 pnpm bench eval --config FILE [--config FILE...] [--games 1] [--seed SEED] [--out DIR]
 pnpm bench climb [--config FILE] [--games 50] [--seed SEED] [--out DIR] [--watch]
 pnpm bench climb --resume DIR [--games 50] [--watch]
+pnpm bench usage CLIMB_DIR [--json]
+pnpm bench suite --manifest FILE --model ID [--model ID...] [--out DIR] [--concurrency N] [--dry-run]
+pnpm bench suite --resume DIR [--retry-failed | --recover-interrupted] [--concurrency N]
 pnpm bench replay TRANSCRIPT.json
 pnpm bench review PATH [--port N] [--no-open]
 
 Default model: local authenticated Codex, gpt-6.1-sol, high effort. No API key.
 Use bench/configs/scripted.json for offline plumbing checks, not model benchmarks.
 Rules: 5-color, 6-color, rainbow, black-powder, rainbow-black-powder.
-Critical-card discards or misplays end play/rules games immediately.
---critical-game-over is also accepted for compatibility.
+Games continue after critical-card losses by default.
+--critical-game-over opts play/rules into immediate critical-card endings.
 play accepts action IDs, 'play card-1', 'discard card-1', or 'clue player-2 blue'.
 JSON play uses one input line per action: {"playerId":"player-1","actionId":"action-0"}.
-Output directories must be new. Only climb --resume continues an existing run.
+Output directories must be new. climb/suite --resume continues a saved run.
+suite freezes inputs, requires explicit model selection, and exports public-results.json.
+suite --dry-run prints the schedule without invoking models or creating artifacts.
+suite --resume DIR --retry-failed archives failed attempts and retries the same frozen deals.
+suite --resume DIR --recover-interrupted resumes quota-interrupted baseline games and retains completed self-improvement games.
+suite --concurrency N runs up to N independent trials at once (default 1).
+Games and Dreamer reviews within each self-improvement trial remain sequential.
+Completed losses are never retried. All attempt token usage is retained.
 review opens a local read-only viewer for a saved game or hill climb.
 run/climb --watch opens the viewer during play and keeps it open until Ctrl+C.
 --port and --no-open also work with --watch. No viewer is exposed on the network.
 Artifacts default to .context/hanabi-bench/<command>-<unique ID>.
 `;
+
+function formatTokens(usage: TokenUsage): string {
+	if (usage.totalTokens === null) return 'unavailable';
+	const amount = usage.totalTokens.toLocaleString('en-US');
+	return usage.coverage === 'partial' ? `${amount} (partial)` : amount;
+}
+
+function printIterationUsage(entry: IterationUsage): void {
+	console.error(
+		`Game ${entry.index + 1} tokens: players ${formatTokens(entry.players)} | Dreamer ${formatTokens(entry.dreamer)} | combined ${formatTokens(entry.combined)}`,
+	);
+}
+
+async function printClimbResult(directory: string, state: ClimbState): Promise<void> {
+	const report = (await readJson(join(directory, 'report.json'))) as {
+		tokenUsage: ClimbUsageReport;
+	};
+	console.log(
+		JSON.stringify({
+			directory,
+			iterations: state.iterations.length,
+			currentVersion: state.currentVersion,
+			tokenUsage: report.tokenUsage.totals,
+		}),
+	);
+}
 
 function count(value: string | undefined, fallback: number, name: string): number {
 	const result = value === undefined ? fallback : Number(value);
@@ -158,6 +203,12 @@ export async function main(args = process.argv.slice(2)): Promise<number> {
 		strict: true,
 		options: {
 			config: { type: 'string', multiple: true },
+			manifest: { type: 'string' },
+			model: { type: 'string', multiple: true },
+			'dry-run': { type: 'boolean' },
+			'retry-failed': { type: 'boolean' },
+			'recover-interrupted': { type: 'boolean' },
+			concurrency: { type: 'string' },
 			out: { type: 'string' },
 			seed: { type: 'string' },
 			games: { type: 'string' },
@@ -184,6 +235,17 @@ export async function main(args = process.argv.slice(2)): Promise<number> {
 		eval: ['config', 'out', 'seed', 'games'],
 		climb: ['config', 'out', 'seed', 'games', 'resume', 'watch', 'port', 'no-open'],
 		review: ['port', 'no-open'],
+		usage: ['json'],
+		suite: [
+			'manifest',
+			'model',
+			'out',
+			'dry-run',
+			'resume',
+			'retry-failed',
+			'recover-interrupted',
+			'concurrency',
+		],
 		replay: [],
 	};
 	if (!Object.hasOwn(allowed, command)) throw new Error(`Unknown command: ${command}. Use --help.`);
@@ -191,7 +253,7 @@ export async function main(args = process.argv.slice(2)): Promise<number> {
 		if (!allowed[command].includes(key))
 			throw new Error(`--${key} is not supported for ${command}.`);
 	}
-	if (positionals.length !== (['replay', 'review'].includes(command) ? 2 : 1))
+	if (positionals.length !== (['replay', 'review', 'usage'].includes(command) ? 2 : 1))
 		throw new Error('Unexpected or missing positional argument. Use --help.');
 	if (values.seed !== undefined && !values.seed.trim())
 		throw new Error('--seed must not be empty.');
@@ -214,10 +276,46 @@ export async function main(args = process.argv.slice(2)): Promise<number> {
 		(values.config !== undefined || values.seed !== undefined || values.out !== undefined)
 	)
 		throw new Error('--resume uses the saved directory, configuration, and seed.');
+	if (
+		command === 'suite' &&
+		values.resume !== undefined &&
+		(values.manifest !== undefined ||
+			values.model !== undefined ||
+			values.out !== undefined ||
+			values['dry-run'] !== undefined)
+	)
+		throw new Error(
+			'Suite --resume uses the saved inputs and directory; do not supply replacements or --dry-run.',
+		);
+	if (values['retry-failed'] && values.resume === undefined)
+		throw new Error('--retry-failed requires --resume.');
+	if (values['recover-interrupted'] && values.resume === undefined)
+		throw new Error('--recover-interrupted requires --resume.');
+	if (values['recover-interrupted'] && values['retry-failed'])
+		throw new Error('Choose --recover-interrupted or --retry-failed, not both.');
 	const games =
 		command === 'climb' || command === 'eval'
 			? count(values.games, command === 'climb' ? 50 : 1, 'games')
 			: undefined;
+	const concurrency = command === 'suite' ? count(values.concurrency, 1, 'concurrency') : undefined;
+	if (command === 'usage') {
+		if (!positionals[1].trim()) throw new Error('Usage requires a hill-climb directory.');
+		const report = await readClimbUsage(resolve(positionals[1]));
+		if (values.json) console.log(JSON.stringify(report));
+		else {
+			console.log('Game\tPlayer tokens\tDreamer tokens\tCombined tokens');
+			for (const entry of report.iterations) {
+				console.log(
+					[entry.index + 1, entry.players, entry.dreamer, entry.combined]
+						.map((value) => (typeof value === 'number' ? value : formatTokens(value)))
+						.join('\t'),
+				);
+			}
+			const { players, dreamer, combined } = report.totals;
+			console.log(['Total', ...[players, dreamer, combined].map(formatTokens)].join('\t'));
+		}
+		return 0;
+	}
 	if (command === 'replay') {
 		const transcript = (await readJson(resolve(positionals[1]))) as BenchTranscript;
 		if (transcript.version !== 1 || !Array.isArray(transcript.events))
@@ -254,7 +352,7 @@ export async function main(args = process.argv.slice(2)): Promise<number> {
 			seed: values.seed ?? randomUUID(),
 			playerCount: count(values.players, 3, 'players'),
 			ruleSet,
-			criticalGameOver: true,
+			criticalGameOver: values['critical-game-over'] ?? false,
 			allowDragging: false,
 		});
 		if (command === 'rules') console.log(game.rules());
@@ -299,11 +397,37 @@ export async function main(args = process.argv.slice(2)): Promise<number> {
 			await startViewer(resolve(positionals[1]));
 			return await finish(0);
 		}
+		if (command === 'suite') {
+			const inputs =
+				values.resume === undefined
+					? await loadSuite(values.manifest ?? 'bench/benchmark.json', values.model ?? [])
+					: undefined;
+			if (values['dry-run']) {
+				console.log(JSON.stringify({ ...suitePlan(inputs!), concurrency }));
+				return 0;
+			}
+			const suiteDirectory = values.resume === undefined ? directory : resolve(values.resume);
+			console.error(`Artifacts: ${suiteDirectory}`);
+			const state = await runSuite({
+				directory: suiteDirectory,
+				inputs,
+				resume: values.resume !== undefined,
+				retryFailed: values['retry-failed'],
+				recoverInterrupted: values['recover-interrupted'],
+				concurrency,
+				signal: controller.signal,
+				onProgress: (message) => console.error(message),
+			});
+			const report = publicSuiteReport(state);
+			console.log(JSON.stringify({ directory: suiteDirectory, ...report }));
+			return report.status === 'completed' ? 0 : 1;
+		}
 		const common = {
 			directory,
 			signal: controller.signal,
 			seed: values.seed,
 			onProgress: (message: string) => console.error(message),
+			onIterationUsage: printIterationUsage,
 		};
 		if (command === 'climb' && values.resume !== undefined) {
 			if (values.watch) await startViewer(resolve(values.resume));
@@ -313,13 +437,7 @@ export async function main(args = process.argv.slice(2)): Promise<number> {
 				resume: true,
 				games: games!,
 			});
-			console.log(
-				JSON.stringify({
-					directory: resolve(values.resume),
-					iterations: state.iterations.length,
-					currentVersion: state.currentVersion,
-				}),
-			);
+			await printClimbResult(resolve(values.resume), state);
 			return await finish(state.iterations.at(-1)?.status === 'completed' ? 0 : 1);
 		}
 		const configs = values.config
@@ -357,13 +475,7 @@ export async function main(args = process.argv.slice(2)): Promise<number> {
 			config: configs[0],
 			games: games!,
 		});
-		console.log(
-			JSON.stringify({
-				directory,
-				iterations: state.iterations.length,
-				currentVersion: state.currentVersion,
-			}),
-		);
+		await printClimbResult(directory, state);
 		return await finish(state.iterations.at(-1)?.status === 'completed' ? 0 : 1);
 	} finally {
 		await viewer?.close();
