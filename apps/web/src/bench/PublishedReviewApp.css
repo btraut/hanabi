@@ -1,0 +1,18 @@
+.published-review .archive-home {
+	font-size: 24px;
+	font-weight: 600;
+	margin-right: auto;
+}
+.published-review .hanabi-review-header > label {
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+	font-size: 16px;
+}
+.published-review .hanabi-review-header > a:not(.archive-home) {
+	text-decoration: underline;
+	text-underline-offset: 4px;
+}
+.published-review .hanabi-review-header select {
+	max-width: min(420px, 80vw);
+}

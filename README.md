@@ -2,8 +2,8 @@
 
 An online multiplayer Hanabi game.
 
-[Hanabi Bench](bench/README.md) provides a separate headless CLI, local-Codex agent harness,
-repeatable model evaluations, and per-game convention evolution. Start with `pnpm bench --help`.
+[Hanabi Bench](bench/README.md) runs model evaluations and convention experiments with the
+shared game rules and replay viewer. Run `pnpm bench --help` from the repository root.
 
 The lobby offers a rules dropdown with a tile preview and description of the selected variant. Advanced Features
 contains the critical-discard, tile-reordering, and tile-note options. Each joined player's browser

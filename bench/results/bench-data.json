@@ -1,0 +1,591 @@
+{
+	"protocol": {
+		"id": "hanabi-bench-v2",
+		"version": 2,
+		"trials": 10,
+		"gamesPerTrial": 10,
+		"totalGamesPerModel": 120,
+		"conventionsUrl": "downloads/conventions.md",
+		"seedsUrl": "downloads/seeds.json",
+		"conventionsSha256": "37755ab6cda3e8acb45232b1bd52651545ca629bdbea801350b1cd2793b1fda7",
+		"seedFileSha256": "824707d246c7e3ef2612297df4013a2be8aee9404b7a657015cf77a989022b22",
+		"rulesSha256": "6ad40d51ee524062c47fbfc5059459618204cec8f9fe668de1ec1146e8fb216a"
+	},
+	"updatedAt": "2026-12-09T07:21:43.599Z",
+	"totalTokens": 2281983591,
+	"tokenCoverage": "partial",
+	"models": [
+		{
+			"id": "gpt-6-luna-high",
+			"label": "GPT 6 Luna",
+			"provider": "codex",
+			"family": "GPT",
+			"model": "gpt-6-luna",
+			"effort": "high",
+			"status": "scheduled"
+		},
+		{
+			"id": "gpt-6.1-terra-high",
+			"label": "GPT 6.1 Terra",
+			"provider": "codex",
+			"family": "GPT",
+			"model": "gpt-6.1-terra",
+			"effort": "high",
+			"status": "scheduled"
+		},
+		{
+			"id": "gpt-6.2-sol-high",
+			"label": "GPT 6.2 Sol",
+			"provider": "codex",
+			"family": "GPT",
+			"model": "gpt-6.2-sol",
+			"effort": "high",
+			"status": "scheduled"
+		},
+		{
+			"id": "gpt-6.2-astra-high",
+			"label": "GPT 6.2 Astra",
+			"provider": "codex",
+			"family": "GPT",
+			"model": "gpt-6.2-astra",
+			"effort": "high",
+			"status": "scheduled"
+		},
+		{
+			"id": "claude-opus-5-5-high",
+			"label": "Claude Opus 5.5",
+			"provider": "anthropic",
+			"family": "Claude",
+			"model": "claude-opus-5-5",
+			"effort": "high",
+			"status": "pending"
+		},
+		{
+			"id": "claude-sonnet-5-5-high",
+			"label": "Claude Sonnet 5.5",
+			"provider": "anthropic",
+			"family": "Claude",
+			"model": "claude-sonnet-5-5",
+			"effort": "high",
+			"status": "pending"
+		},
+		{
+			"id": "claude-haiku-5-5-high",
+			"label": "Claude Haiku 5.5",
+			"provider": "anthropic",
+			"family": "Claude",
+			"model": "claude-haiku-5-5",
+			"effort": "high",
+			"status": "pending"
+		},
+		{
+			"id": "gemini-4-carbon-high",
+			"label": "Gemini 4 Carbon",
+			"provider": "google",
+			"family": "Gemini",
+			"model": "gemini-4-carbon",
+			"effort": "high",
+			"status": "pending"
+		},
+		{
+			"id": "gemini-4-neon-high",
+			"label": "Gemini 4 Neon",
+			"provider": "google",
+			"family": "Gemini",
+			"model": "gemini-4-neon",
+			"effort": "high",
+			"status": "pending"
+		},
+		{
+			"id": "gemini-4-hydrogen-high",
+			"label": "Gemini 4 Hydrogen",
+			"provider": "google",
+			"family": "Gemini",
+			"model": "gemini-4-hydrogen",
+			"effort": "high",
+			"status": "pending"
+		}
+	],
+	"results": [
+		{
+			"modelId": "gpt-6-luna-high",
+			"category": "rules-only",
+			"averageScore": 13.8,
+			"perfectRate": 0,
+			"games": 10,
+			"completedGames": 10,
+			"expected": 10,
+			"complete": true,
+			"interval": [0, 0.2775401687666166],
+			"totalTokens": 36530487,
+			"tokenCoverage": "partial",
+			"allGames": {
+				"completed": 10,
+				"expected": 10,
+				"averageScore": 13.8
+			},
+			"learningCurve": [
+				{
+					"game": 1,
+					"completed": 10,
+					"averageScore": 13.8
+				}
+			]
+		},
+		{
+			"modelId": "gpt-6-luna-high",
+			"category": "fixed-shared",
+			"averageScore": 9.1,
+			"perfectRate": 0,
+			"games": 10,
+			"completedGames": 10,
+			"expected": 10,
+			"complete": true,
+			"interval": [0, 0.2775401687666166],
+			"totalTokens": 18313858,
+			"tokenCoverage": "complete",
+			"allGames": {
+				"completed": 10,
+				"expected": 10,
+				"averageScore": 9.1
+			},
+			"learningCurve": [
+				{
+					"game": 1,
+					"completed": 10,
+					"averageScore": 9.1
+				}
+			]
+		},
+		{
+			"modelId": "gpt-6-luna-high",
+			"category": "self-improvement",
+			"averageScore": 15.4,
+			"perfectRate": 0,
+			"games": 10,
+			"completedGames": 10,
+			"expected": 10,
+			"complete": true,
+			"interval": [0, 0.2775401687666166],
+			"totalTokens": 520023621,
+			"tokenCoverage": "partial",
+			"allGames": {
+				"completed": 100,
+				"expected": 100,
+				"averageScore": 13.75
+			},
+			"learningCurve": [
+				{
+					"game": 1,
+					"completed": 10,
+					"averageScore": 11.8
+				},
+				{
+					"game": 2,
+					"completed": 10,
+					"averageScore": 12.6
+				},
+				{
+					"game": 3,
+					"completed": 10,
+					"averageScore": 14.1
+				},
+				{
+					"game": 4,
+					"completed": 10,
+					"averageScore": 14.6
+				},
+				{
+					"game": 5,
+					"completed": 10,
+					"averageScore": 14.2
+				},
+				{
+					"game": 6,
+					"completed": 10,
+					"averageScore": 13.8
+				},
+				{
+					"game": 7,
+					"completed": 10,
+					"averageScore": 12.9
+				},
+				{
+					"game": 8,
+					"completed": 10,
+					"averageScore": 14.6
+				},
+				{
+					"game": 9,
+					"completed": 10,
+					"averageScore": 13.5
+				},
+				{
+					"game": 10,
+					"completed": 10,
+					"averageScore": 15.4
+				}
+			]
+		},
+		{
+			"modelId": "gpt-6.1-terra-high",
+			"category": "rules-only",
+			"averageScore": 20.3,
+			"perfectRate": 0,
+			"games": 10,
+			"completedGames": 10,
+			"expected": 10,
+			"complete": true,
+			"interval": [0, 0.2775401687666166],
+			"totalTokens": 38382465,
+			"tokenCoverage": "partial",
+			"allGames": {
+				"completed": 10,
+				"expected": 10,
+				"averageScore": 20.3
+			},
+			"learningCurve": [
+				{
+					"game": 1,
+					"completed": 10,
+					"averageScore": 20.3
+				}
+			]
+		},
+		{
+			"modelId": "gpt-6.1-terra-high",
+			"category": "fixed-shared",
+			"averageScore": 22.3,
+			"perfectRate": 0,
+			"games": 10,
+			"completedGames": 10,
+			"expected": 10,
+			"complete": true,
+			"interval": [0, 0.2775401687666166],
+			"totalTokens": 47525343,
+			"tokenCoverage": "complete",
+			"allGames": {
+				"completed": 10,
+				"expected": 10,
+				"averageScore": 22.3
+			},
+			"learningCurve": [
+				{
+					"game": 1,
+					"completed": 10,
+					"averageScore": 22.3
+				}
+			]
+		},
+		{
+			"modelId": "gpt-6.1-terra-high",
+			"category": "self-improvement",
+			"averageScore": 21.8,
+			"perfectRate": 0,
+			"games": 10,
+			"completedGames": 10,
+			"expected": 10,
+			"complete": true,
+			"interval": [0, 0.2775401687666166],
+			"totalTokens": 410864926,
+			"tokenCoverage": "complete",
+			"allGames": {
+				"completed": 100,
+				"expected": 100,
+				"averageScore": 21.44
+			},
+			"learningCurve": [
+				{
+					"game": 1,
+					"completed": 10,
+					"averageScore": 21.7
+				},
+				{
+					"game": 2,
+					"completed": 10,
+					"averageScore": 21.7
+				},
+				{
+					"game": 3,
+					"completed": 10,
+					"averageScore": 21.4
+				},
+				{
+					"game": 4,
+					"completed": 10,
+					"averageScore": 22.1
+				},
+				{
+					"game": 5,
+					"completed": 10,
+					"averageScore": 21.1
+				},
+				{
+					"game": 6,
+					"completed": 10,
+					"averageScore": 20.7
+				},
+				{
+					"game": 7,
+					"completed": 10,
+					"averageScore": 21.3
+				},
+				{
+					"game": 8,
+					"completed": 10,
+					"averageScore": 21.2
+				},
+				{
+					"game": 9,
+					"completed": 10,
+					"averageScore": 21.4
+				},
+				{
+					"game": 10,
+					"completed": 10,
+					"averageScore": 21.8
+				}
+			]
+		},
+		{
+			"modelId": "gpt-6.2-sol-high",
+			"category": "rules-only",
+			"averageScore": 22.7,
+			"perfectRate": 0.1,
+			"games": 10,
+			"completedGames": 10,
+			"expected": 10,
+			"complete": true,
+			"interval": [0.01787574951572113, 0.4041563854975721],
+			"totalTokens": 37279887,
+			"tokenCoverage": "partial",
+			"allGames": {
+				"completed": 10,
+				"expected": 10,
+				"averageScore": 22.7
+			},
+			"learningCurve": [
+				{
+					"game": 1,
+					"completed": 10,
+					"averageScore": 22.7
+				}
+			]
+		},
+		{
+			"modelId": "gpt-6.2-sol-high",
+			"category": "fixed-shared",
+			"averageScore": 23.3,
+			"perfectRate": 0.4,
+			"games": 10,
+			"completedGames": 10,
+			"expected": 10,
+			"complete": true,
+			"interval": [0.16817758120350967, 0.6873304525498135],
+			"totalTokens": 46319881,
+			"tokenCoverage": "complete",
+			"allGames": {
+				"completed": 10,
+				"expected": 10,
+				"averageScore": 23.3
+			},
+			"learningCurve": [
+				{
+					"game": 1,
+					"completed": 10,
+					"averageScore": 23.3
+				}
+			]
+		},
+		{
+			"modelId": "gpt-6.2-sol-high",
+			"category": "self-improvement",
+			"averageScore": 23,
+			"perfectRate": 0.2,
+			"games": 10,
+			"completedGames": 10,
+			"expected": 10,
+			"complete": true,
+			"interval": [0.056680947980693314, 0.5098431532792765],
+			"totalTokens": 595874001,
+			"tokenCoverage": "partial",
+			"allGames": {
+				"completed": 100,
+				"expected": 100,
+				"averageScore": 23.17
+			},
+			"learningCurve": [
+				{
+					"game": 1,
+					"completed": 10,
+					"averageScore": 23.6
+				},
+				{
+					"game": 2,
+					"completed": 10,
+					"averageScore": 22.8
+				},
+				{
+					"game": 3,
+					"completed": 10,
+					"averageScore": 23.2
+				},
+				{
+					"game": 4,
+					"completed": 10,
+					"averageScore": 22.7
+				},
+				{
+					"game": 5,
+					"completed": 10,
+					"averageScore": 23.6
+				},
+				{
+					"game": 6,
+					"completed": 10,
+					"averageScore": 23.5
+				},
+				{
+					"game": 7,
+					"completed": 10,
+					"averageScore": 23.5
+				},
+				{
+					"game": 8,
+					"completed": 10,
+					"averageScore": 22.4
+				},
+				{
+					"game": 9,
+					"completed": 10,
+					"averageScore": 23.4
+				},
+				{
+					"game": 10,
+					"completed": 10,
+					"averageScore": 23
+				}
+			]
+		},
+		{
+			"modelId": "gpt-6.2-astra-high",
+			"category": "rules-only",
+			"averageScore": 22.7,
+			"perfectRate": 0.2,
+			"games": 10,
+			"completedGames": 10,
+			"expected": 10,
+			"complete": true,
+			"interval": [0.056680947980693314, 0.5098431532792765],
+			"totalTokens": 40543891,
+			"tokenCoverage": "partial",
+			"allGames": {
+				"completed": 10,
+				"expected": 10,
+				"averageScore": 22.7
+			},
+			"learningCurve": [
+				{
+					"game": 1,
+					"completed": 10,
+					"averageScore": 22.7
+				}
+			]
+		},
+		{
+			"modelId": "gpt-6.2-astra-high",
+			"category": "fixed-shared",
+			"averageScore": 24.2,
+			"perfectRate": 0.7,
+			"games": 10,
+			"completedGames": 10,
+			"expected": 10,
+			"complete": true,
+			"interval": [0.39677321997956516, 0.892210712513788],
+			"totalTokens": 44188354,
+			"tokenCoverage": "complete",
+			"allGames": {
+				"completed": 10,
+				"expected": 10,
+				"averageScore": 24.2
+			},
+			"learningCurve": [
+				{
+					"game": 1,
+					"completed": 10,
+					"averageScore": 24.2
+				}
+			]
+		},
+		{
+			"modelId": "gpt-6.2-astra-high",
+			"category": "self-improvement",
+			"averageScore": 23.6,
+			"perfectRate": 0.3,
+			"games": 10,
+			"completedGames": 10,
+			"expected": 10,
+			"complete": true,
+			"interval": [0.10778928748621183, 0.6032267800204347],
+			"totalTokens": 446136877,
+			"tokenCoverage": "partial",
+			"allGames": {
+				"completed": 100,
+				"expected": 100,
+				"averageScore": 23.84
+			},
+			"learningCurve": [
+				{
+					"game": 1,
+					"completed": 10,
+					"averageScore": 23.1
+				},
+				{
+					"game": 2,
+					"completed": 10,
+					"averageScore": 23.9
+				},
+				{
+					"game": 3,
+					"completed": 10,
+					"averageScore": 23.8
+				},
+				{
+					"game": 4,
+					"completed": 10,
+					"averageScore": 23.9
+				},
+				{
+					"game": 5,
+					"completed": 10,
+					"averageScore": 23.4
+				},
+				{
+					"game": 6,
+					"completed": 10,
+					"averageScore": 24.1
+				},
+				{
+					"game": 7,
+					"completed": 10,
+					"averageScore": 24.3
+				},
+				{
+					"game": 8,
+					"completed": 10,
+					"averageScore": 24.3
+				},
+				{
+					"game": 9,
+					"completed": 10,
+					"averageScore": 24
+				},
+				{
+					"game": 10,
+					"completed": 10,
+					"averageScore": 23.6
+				}
+			]
+		}
+	]
+}

@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { parseConfig } from './config.js';
 import { BenchGame, type BenchObservation, type BenchTranscript } from './engine.js';
 import type { ModelConfig, ModelProvider, ModelRequest, ModelResponse } from './provider.js';
-import { runGame, type PrivateEntry } from './run.js';
+import { runGame, ScriptedProvider, type PrivateEntry } from './run.js';
 import { readJson } from './storage.js';
 
 const directories: string[] = [];
@@ -23,6 +23,7 @@ afterEach(async () => {
 interface PlayerInput {
 	opportunity: PrivateEntry['opportunity'];
 	observation: BenchObservation;
+	correction?: string;
 	extra?: {
 		transcript?: BenchTranscript;
 		debriefs?: Array<{ playerId: string; reflection: string }>;
@@ -58,6 +59,37 @@ class RecordingPlayer implements ModelProvider {
 }
 
 describe('single-game harness', () => {
+	it('continues after discarding a unique five and completes the normal final round', async () => {
+		const directory = await runDirectory();
+		const config = await parseConfig({ game: { criticalGameOver: false } });
+		const result = await runGame({
+			config,
+			directory,
+			seed: 'critical-loss-full-game',
+			provider: new ScriptedProvider(),
+		});
+		expect(result).toMatchObject({
+			status: 'completed',
+			score: 0,
+			perfect: false,
+			finishedReason: 'OutOfTurns',
+		});
+		const transcript = (await readJson(join(directory, 'transcript.json'))) as BenchTranscript;
+		const criticalDiscard = transcript.events.findIndex(
+			(event) => event.action.type === 'discard' && event.tile?.number === 5,
+		);
+		expect(criticalDiscard).toBeGreaterThanOrEqual(0);
+		expect(criticalDiscard).toBeLessThan(transcript.events.length - 1);
+		expect(transcript.events[criticalDiscard].postTurn.finishedReason).toBeNull();
+		expect(transcript.events.at(-1)!.postTurn).toMatchObject({
+			deckCount: 0,
+			remainingTurns: 0,
+			lives: 3,
+			finishedReason: 'OutOfTurns',
+		});
+		expect(result.calls).toBe(result.turns * 2);
+	});
+
 	it('plays a real game, isolates conversations, reflects after every action including terminal, and saves replayable evidence', async () => {
 		const directory = await runDirectory();
 		const config = await parseConfig({ conventions: 'TEST CONVENTION' });
@@ -171,15 +203,17 @@ describe('single-game harness', () => {
 	});
 
 	it.each([
-		[{ actionId: 'not-legal', explanation: 'An invalid action.' }, 'Illegal action'],
+		[{ actionId: 'not-legal', explanation: 'An invalid action.' }, 'Illegal action', 3],
 		[
 			{ actionId: 'action-0', explanation: ' ', unexpected: true },
 			'Unexpected turn response fields',
+			3,
 		],
-		[{ actionId: 'action-0', explanation: '' }, 'nonempty explanation'],
+		[{ actionId: 'action-0', explanation: '' }, 'nonempty explanation', 3],
+		[null, 'JSON object', 3],
 	])(
 		'records an invalid model response without applying a move or hiding the failure: %j',
-		async (value, error) => {
+		async (value, error, calls) => {
 			const directory = await runDirectory();
 			const result = await runGame({
 				config: await parseConfig({}),
@@ -187,7 +221,7 @@ describe('single-game harness', () => {
 				seed: 'invalid',
 				provider: { complete: () => Promise.resolve({ value, durationMs: 0 }) },
 			});
-			expect(result).toMatchObject({ status: 'failed', turns: 0, calls: 1, perfect: false });
+			expect(result).toMatchObject({ status: 'failed', turns: 0, calls, perfect: false });
 			expect(result.error).toContain(error);
 			expect(
 				await readJson(join(directory, 'private', 'calls', '0001', 'response.json')),
@@ -197,6 +231,313 @@ describe('single-game harness', () => {
 			).toEqual([]);
 		},
 	);
+
+	it('rejects a stale clue action at zero tokens and accepts a legal replacement on the identical board', async () => {
+		const directory = await runDirectory();
+		const recorder = new RecordingPlayer();
+		let rejectedCall = 0;
+		function player(recording: RecordingPlayer, inject: boolean): ModelProvider {
+			return {
+				async complete(config, request) {
+					const response = await recording.complete(config, request);
+					const prompt = input(request);
+					if (prompt.opportunity !== 'turn') return response;
+					const action =
+						prompt.observation.legalActions.find(({ action }) => action.type === 'clue') ??
+						prompt.observation.legalActions.find(({ action }) => action.type === 'play')!;
+					if (inject && !rejectedCall && prompt.observation.clues === 0) {
+						rejectedCall = recording.requests.length;
+						expect(prompt.observation.legalActions.some(({ id }) => id === 'action-14')).toBe(
+							false,
+						);
+						return {
+							...response,
+							value: { actionId: 'action-14', explanation: 'Attempt a stale clue action.' },
+						};
+					}
+					return {
+						...response,
+						value: { ...(response.value as Record<string, unknown>), actionId: action.id },
+					};
+				},
+			};
+		}
+		const config = await parseConfig({});
+		const result = await runGame({
+			config,
+			directory,
+			seed: 'stale-clue-id',
+			provider: player(recorder, true),
+		});
+		expect(result.status).toBe('completed');
+		expect(rejectedCall).toBeGreaterThan(0);
+		expect(result.calls).toBe(result.turns * 2 + 1);
+		expect(result.usageReportedCalls).toBe(result.calls);
+		expect(result.usage).toEqual({
+			inputTokens: result.calls * 11,
+			outputTokens: result.calls * 5,
+			cachedInputTokens: result.calls * 3,
+		});
+		const rejected = recorder.inputs[rejectedCall - 1];
+		const replacement = recorder.inputs[rejectedCall];
+		expect(replacement).toMatchObject({ opportunity: 'turn', observation: rejected.observation });
+		expect(replacement.observation.clues).toBe(0);
+		expect(
+			replacement.observation.legalActions.every(
+				({ action }) => action.type === 'play' || action.type === 'discard',
+			),
+		).toBe(true);
+		const correction = recorder.requests[rejectedCall].messages.at(-1)!.content;
+		expect(correction).toContain('Rejected actionId');
+		expect(correction).toContain('No move was applied');
+		expect(recorder.inputs[rejectedCall].correction).toContain('With 0 clue tokens');
+		expect(recorder.requests[rejectedCall].instructions).toContain(
+			'LATEST observation.legalActions',
+		);
+		expect(recorder.requests[rejectedCall].instructions).toContain(
+			'0 clue tokens, clues are forbidden',
+		);
+		const path = join(directory, 'private', 'calls', String(rejectedCall).padStart(4, '0'));
+		expect(await readJson(join(path, 'response.json'))).toMatchObject({
+			value: { actionId: 'action-14' },
+		});
+		expect(await readJson(join(path, 'error.json'))).toMatchObject({
+			error: 'Illegal action: actionId is not in the latest observation.legalActions.',
+		});
+		const baselineDirectory = await runDirectory();
+		await runGame({
+			config,
+			directory: baselineDirectory,
+			seed: 'stale-clue-id',
+			provider: player(new RecordingPlayer(), false),
+		});
+		expect(await readJson(join(directory, 'transcript.json'))).toEqual(
+			await readJson(join(baselineDirectory, 'transcript.json')),
+		);
+	});
+
+	it.each([
+		['format', 'illegal', 'valid'],
+		['illegal', 'format', 'illegal'],
+		['illegal', 'illegal', 'illegal'],
+	])('shares one three-attempt budget for %s, %s, %s', async (first, second, third) => {
+		const directory = await runDirectory();
+		const recorder = new RecordingPlayer();
+		const outcomes = [first, second, third];
+		const provider: ModelProvider = {
+			async complete(config, request) {
+				const response = await recorder.complete(config, request);
+				const outcome = outcomes[recorder.requests.length - 1];
+				if (outcome === 'format') return { ...response, value: { actionId: '', explanation: '' } };
+				if (outcome === 'illegal')
+					return {
+						...response,
+						value: { actionId: 'not-current', explanation: 'Attempt an unavailable action.' },
+					};
+				return response;
+			},
+		};
+		const result = await runGame({
+			config: await parseConfig({}),
+			directory,
+			seed: 'shared-rejection-budget',
+			provider,
+		});
+		expect(recorder.inputs.slice(0, 3).map(({ observation }) => observation)).toEqual(
+			Array(3).fill(recorder.inputs[0].observation),
+		);
+		if (first === 'illegal') {
+			expect(recorder.inputs[1].observation.clues).toBeGreaterThan(0);
+			expect(recorder.inputs[1].correction).toContain('latest legalActions list');
+			expect(recorder.inputs[1].correction).not.toContain('play or discard');
+			expect(recorder.inputs[1].correction).not.toContain('0 clue tokens');
+		}
+		if (third === 'valid') {
+			expect(result.status).toBe('completed');
+			expect(result.calls).toBe(result.turns * 2 + 2);
+		} else {
+			expect(result).toMatchObject({ status: 'failed', calls: 3, turns: 0 });
+			expect(result.error).toContain('Invalid turn response after 3 attempts: Illegal action');
+			expect(
+				((await readJson(join(directory, 'transcript.json'))) as BenchTranscript).events,
+			).toEqual([]);
+		}
+		expect(result.usageReportedCalls).toBe(result.calls);
+		expect(result.usage).toEqual({
+			inputTokens: result.calls * 11,
+			outputTokens: result.calls * 5,
+			cachedInputTokens: result.calls * 3,
+		});
+		for (const number of [1, 2]) {
+			const path = join(directory, 'private', 'calls', String(number).padStart(4, '0'));
+			expect(await readJson(join(path, 'error.json'))).toHaveProperty('error');
+			expect(await readJson(join(path, 'response.json'))).toHaveProperty('value');
+		}
+	});
+
+	it.each(['reflection', 'explanation', 'actionId', 'object'] as const)(
+		'repairs an invalid %s without changing the observation, duplicating a move, or losing usage',
+		async (field) => {
+			const directory = await runDirectory();
+			const recorder = new RecordingPlayer();
+			let corruptedCall = 0;
+			const provider: ModelProvider = {
+				async complete(config, request) {
+					const response = await recorder.complete(config, request);
+					const opportunity = input(request).opportunity;
+					if (
+						!corruptedCall &&
+						opportunity === (field === 'reflection' || field === 'object' ? 'result' : 'turn')
+					) {
+						corruptedCall = recorder.requests.length;
+						return {
+							...response,
+							value:
+								field === 'object'
+									? null
+									: { ...(response.value as Record<string, unknown>), [field]: '  ' },
+						};
+					}
+					return response;
+				},
+			};
+			const result = await runGame({
+				config: await parseConfig({}),
+				directory,
+				seed: 'format-repair',
+				provider,
+			});
+			expect(result.status).toBe('completed');
+			expect(result.calls).toBe(result.turns * 2 + 1);
+			expect(result.usageReportedCalls).toBe(result.calls);
+			expect(result.usageFieldCounts).toEqual({
+				inputTokens: result.calls,
+				outputTokens: result.calls,
+				cachedInputTokens: result.calls,
+			});
+			expect(result.usage).toEqual({
+				inputTokens: result.calls * 11,
+				outputTokens: result.calls * 5,
+				cachedInputTokens: result.calls * 3,
+			});
+			expect(recorder.inputs[corruptedCall].observation).toEqual(
+				recorder.inputs[corruptedCall - 1].observation,
+			);
+			expect(recorder.inputs[corruptedCall].opportunity).toBe(
+				recorder.inputs[corruptedCall - 1].opportunity,
+			);
+			expect(recorder.requests[corruptedCall].instructions).toBe(
+				recorder.requests[corruptedCall - 1].instructions,
+			);
+			expect(recorder.requests[corruptedCall].messages.at(-1)!.content).toContain(
+				'Repair the previous response format',
+			);
+			const callPath = (number: number) =>
+				join(directory, 'private', 'calls', String(number).padStart(4, '0'));
+			expect(await readJson(join(callPath(corruptedCall), 'error.json'))).toHaveProperty('error');
+			expect(await readJson(join(callPath(corruptedCall + 1), 'request.json'))).toMatchObject({
+				attempt: 2,
+			});
+			expect((await stat(join(callPath(corruptedCall), 'response.json'))).mode & 0o777).toBe(0o600);
+			for (const [index, recorded] of recorder.requests.entries()) {
+				const ownId = recorder.inputs[index].observation.playerId;
+				for (const otherId of ['player-1', 'player-2', 'player-3'].filter((id) => id !== ownId)) {
+					expect(JSON.stringify(recorded.messages)).not.toContain(`PRIVATE:${otherId}:`);
+				}
+			}
+			const baselineDirectory = await runDirectory();
+			await runGame({
+				config: await parseConfig({}),
+				directory: baselineDirectory,
+				seed: 'format-repair',
+				provider: new RecordingPlayer(),
+			});
+			expect(await readJson(join(directory, 'transcript.json'))).toEqual(
+				await readJson(join(baselineDirectory, 'transcript.json')),
+			);
+		},
+	);
+
+	it('bounds empty result reflections to three attempts after one applied action and accounts for every response', async () => {
+		const directory = await runDirectory();
+		const recorder = new RecordingPlayer();
+		const provider: ModelProvider = {
+			async complete(config, request) {
+				const response = await recorder.complete(config, request);
+				return input(request).opportunity === 'result'
+					? { ...response, value: { reflection: '' } }
+					: response;
+			},
+		};
+		const result = await runGame({
+			config: await parseConfig({}),
+			directory,
+			seed: 'bounded-reflection',
+			provider,
+		});
+		expect(result).toMatchObject({
+			status: 'failed',
+			turns: 1,
+			calls: 4,
+			usageReportedCalls: 4,
+			usage: { inputTokens: 44, outputTokens: 20, cachedInputTokens: 12 },
+		});
+		expect(result.error).toContain('Invalid result response after 3 attempts');
+		expect(recorder.inputs.slice(1).map(({ observation }) => observation)).toEqual(
+			Array(3).fill(recorder.inputs[1].observation),
+		);
+		for (const call of ['0002', '0003', '0004']) {
+			expect(
+				await readJson(join(directory, 'private', 'calls', call, 'response.json')),
+			).toMatchObject({ value: { reflection: '' } });
+			expect(
+				await readJson(join(directory, 'private', 'calls', call, 'error.json')),
+			).toHaveProperty('error');
+		}
+		expect(
+			((await readJson(join(directory, 'transcript.json'))) as BenchTranscript).events,
+		).toHaveLength(1);
+	});
+
+	it.each(['authentication failed', 'quota exhausted', 'transport failed', 'request cancelled'])(
+		'does not retry a provider exception: %s',
+		async (message) => {
+			const result = await runGame({
+				config: await parseConfig({}),
+				directory: await runDirectory(),
+				seed: 'provider-error',
+				provider: { complete: () => Promise.reject(new Error(message)) },
+			});
+			expect(result).toMatchObject({ status: 'failed', turns: 0, calls: 1, error: message });
+		},
+	);
+
+	it('honors cancellation before a format retry', async () => {
+		const controller = new AbortController();
+		const result = await runGame({
+			config: await parseConfig({}),
+			directory: await runDirectory(),
+			seed: 'cancel-retry',
+			signal: controller.signal,
+			provider: {
+				complete: () => {
+					controller.abort();
+					return Promise.resolve({
+						value: { actionId: '', explanation: '' },
+						usage: { inputTokens: 7 },
+						durationMs: 1,
+					});
+				},
+			},
+		});
+		expect(result).toMatchObject({
+			status: 'failed',
+			turns: 0,
+			calls: 1,
+			usageReportedCalls: 1,
+			usage: { inputTokens: 7 },
+		});
+	});
 
 	it('preserves provider failures without silently substituting the scripted player', async () => {
 		const directory = await runDirectory();

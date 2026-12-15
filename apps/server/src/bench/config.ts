@@ -12,13 +12,6 @@ export interface BenchConfig {
 	discussion: boolean;
 }
 
-export const DEFAULT_CONVENTIONS = `# Starter conventions
-
-A clue can signal that a touched card should be played immediately.
-
-The default discard is the oldest unclued card in your hand.
-`;
-
 /** The local Codex model identifier is "sol", not the spoken spelling "Soul". */
 export function defaultModelConfig(): ModelConfig {
 	return { provider: 'codex', model: 'gpt-6.1-sol', effort: 'high', timeoutMs: 300_000 };
@@ -26,9 +19,9 @@ export function defaultModelConfig(): ModelConfig {
 
 export const DEFAULT_CONFIG: BenchConfig = {
 	name: 'three-player-sol-high',
-	game: { ruleSet: '5-color', criticalGameOver: true, allowDragging: false },
+	game: { ruleSet: '5-color', criticalGameOver: false, allowDragging: false },
 	players: Array.from({ length: 3 }, defaultModelConfig),
-	conventions: DEFAULT_CONVENTIONS,
+	conventions: '',
 	dreamer: defaultModelConfig(),
 	discussion: false,
 };
@@ -63,8 +56,17 @@ function model(value: unknown, label: string): ModelConfig {
 	keys(input, ['provider', 'model', 'effort', 'timeoutMs', 'options'], label);
 	const defaults = defaultModelConfig();
 	const provider = input.provider === undefined ? defaults.provider : input.provider;
-	if (provider !== 'codex' && provider !== 'scripted') {
-		throw new Error(`${label}.provider must be "codex" or "scripted".`);
+	if (
+		provider !== 'codex' &&
+		provider !== 'claude' &&
+		provider !== 'scripted' &&
+		provider !== 'openai' &&
+		provider !== 'anthropic' &&
+		provider !== 'google'
+	) {
+		throw new Error(
+			`${label}.provider must be codex, claude, scripted, openai, anthropic, or google.`,
+		);
 	}
 	const effort = input.effort === undefined ? defaults.effort : input.effort;
 	if (
@@ -77,6 +79,17 @@ function model(value: unknown, label: string): ModelConfig {
 		throw new Error(
 			`${label}.effort ultra requires delegation and is unavailable for tool-free Codex.`,
 		);
+	const apiEfforts: Partial<Record<ModelConfig['provider'], readonly string[]>> = {
+		openai: ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'],
+		claude: ['low', 'medium', 'high', 'xhigh', 'max'],
+		anthropic: ['low', 'medium', 'high', 'xhigh', 'max'],
+		google: ['minimal', 'low', 'medium', 'high', 'xhigh'],
+	};
+	if (apiEfforts[provider] && !apiEfforts[provider].includes(effort)) {
+		throw new Error(
+			`${label}.effort is unsupported by ${provider}; use ${apiEfforts[provider].join(', ')}.`,
+		);
+	}
 	const timeoutMs = input.timeoutMs === undefined ? defaults.timeoutMs! : input.timeoutMs;
 	if (
 		typeof timeoutMs !== 'number' ||
@@ -89,7 +102,21 @@ function model(value: unknown, label: string): ModelConfig {
 	let options: Record<string, unknown> | undefined;
 	if (input.options !== undefined) {
 		const raw = object(input.options, `${label}.options`);
-		keys(raw, ['modelVerbosity', 'serviceTier'], `${label}.options`);
+		const allowed =
+			provider === 'codex' || provider === 'scripted'
+				? ['modelVerbosity', 'serviceTier']
+				: provider === 'openai'
+					? ['modelVerbosity', 'serviceTier', 'maxOutputTokens']
+					: ['maxOutputTokens'];
+		keys(raw, provider === 'claude' ? [] : allowed, `${label}.options`);
+		if (
+			raw.maxOutputTokens !== undefined &&
+			(typeof raw.maxOutputTokens !== 'number' ||
+				!Number.isSafeInteger(raw.maxOutputTokens) ||
+				raw.maxOutputTokens < 1)
+		) {
+			throw new Error(`${label}.options.maxOutputTokens must be a positive safe integer.`);
+		}
 		if (
 			raw.modelVerbosity !== undefined &&
 			(typeof raw.modelVerbosity !== 'string' ||
@@ -112,7 +139,9 @@ function model(value: unknown, label: string): ModelConfig {
 			input.model === undefined
 				? provider === 'scripted'
 					? 'scripted'
-					: defaults.model
+					: provider === 'codex'
+						? defaults.model
+						: undefined
 				: input.model,
 			`${label}.model`,
 		),
@@ -148,7 +177,7 @@ export async function parseConfig(value: unknown, baseDir = process.cwd()): Prom
 	if (Object.hasOwn(input, 'conventions') && Object.hasOwn(input, 'conventionsFile')) {
 		throw new Error('Specify conventions or conventionsFile, not both.');
 	}
-	let conventions = DEFAULT_CONVENTIONS;
+	let conventions = DEFAULT_CONFIG.conventions;
 	if (Object.hasOwn(input, 'conventions')) {
 		if (input.conventions !== null && typeof input.conventions !== 'string') {
 			throw new Error('conventions must be a string or null (rules only).');
@@ -165,7 +194,7 @@ export async function parseConfig(value: unknown, baseDir = process.cwd()): Prom
 			allowDragging: false,
 			criticalGameOver:
 				game.criticalGameOver === undefined
-					? true
+					? false
 					: boolean(game.criticalGameOver, 'game.criticalGameOver'),
 		},
 		players,

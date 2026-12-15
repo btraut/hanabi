@@ -84,7 +84,7 @@ describe('fixed hand order in the single-game harness', () => {
 		}
 	});
 
-	it('rejects an arrangement response before applying its otherwise legal action', async () => {
+	it('rejects persistent arrangement fields after bounded format repair without applying a move', async () => {
 		const directory = await outputDirectory();
 		const result = await runGame({
 			config: await parseConfig({}),
@@ -104,7 +104,8 @@ describe('fixed hand order in the single-game harness', () => {
 				},
 			},
 		});
-		expect(result).toMatchObject({ status: 'failed', turns: 0, calls: 1 });
+		expect(result).toMatchObject({ status: 'failed', turns: 0, calls: 3 });
+		expect(result.error).toContain('Invalid turn response after 3 attempts');
 		const transcript = (await readJson(join(directory, 'transcript.json'))) as BenchTranscript;
 		expect(transcript.events).toEqual([]);
 		expect(transcript.finalState).toEqual(transcript.initialState);
