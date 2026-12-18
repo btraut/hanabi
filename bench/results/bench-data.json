@@ -11,8 +11,8 @@
 		"seedFileSha256": "824707d246c7e3ef2612297df4013a2be8aee9404b7a657015cf77a989022b22",
 		"rulesSha256": "6ad40d51ee524062c47fbfc5059459618204cec8f9fe668de1ec1146e8fb216a"
 	},
-	"updatedAt": "2026-12-09T07:21:43.599Z",
-	"totalTokens": 2281983591,
+	"updatedAt": "2026-12-18T02:20:22.718Z",
+	"totalTokens": 3721565282,
 	"tokenCoverage": "partial",
 	"models": [
 		{
@@ -22,7 +22,7 @@
 			"family": "GPT",
 			"model": "gpt-6-luna",
 			"effort": "high",
-			"status": "scheduled"
+			"status": "completed"
 		},
 		{
 			"id": "gpt-6.1-terra-high",
@@ -31,7 +31,7 @@
 			"family": "GPT",
 			"model": "gpt-6.1-terra",
 			"effort": "high",
-			"status": "scheduled"
+			"status": "completed"
 		},
 		{
 			"id": "gpt-6.2-sol-high",
@@ -40,7 +40,7 @@
 			"family": "GPT",
 			"model": "gpt-6.2-sol",
 			"effort": "high",
-			"status": "scheduled"
+			"status": "completed"
 		},
 		{
 			"id": "gpt-6.2-astra-high",
@@ -49,7 +49,7 @@
 			"family": "GPT",
 			"model": "gpt-6.2-astra",
 			"effort": "high",
-			"status": "scheduled"
+			"status": "completed"
 		},
 		{
 			"id": "claude-opus-5-5-high",
@@ -76,7 +76,7 @@
 			"family": "Claude",
 			"model": "claude-haiku-5-5",
 			"effort": "high",
-			"status": "pending"
+			"status": "completed"
 		},
 		{
 			"id": "gemini-4-carbon-high",
@@ -584,6 +584,126 @@
 					"game": 10,
 					"completed": 10,
 					"averageScore": 23.6
+				}
+			]
+		},
+		{
+			"modelId": "claude-haiku-5-5-high",
+			"category": "rules-only",
+			"averageScore": 17.4,
+			"perfectRate": 0,
+			"games": 10,
+			"completedGames": 10,
+			"expected": 10,
+			"complete": true,
+			"interval": [0, 0.2775401687666166],
+			"totalTokens": 96580331,
+			"tokenCoverage": "partial",
+			"allGames": {
+				"completed": 10,
+				"expected": 10,
+				"averageScore": 17.4
+			},
+			"learningCurve": [
+				{
+					"game": 1,
+					"completed": 10,
+					"averageScore": 17.4
+				}
+			]
+		},
+		{
+			"modelId": "claude-haiku-5-5-high",
+			"category": "fixed-shared",
+			"averageScore": 19.5,
+			"perfectRate": 0,
+			"games": 10,
+			"completedGames": 10,
+			"expected": 10,
+			"complete": true,
+			"interval": [0, 0.2775401687666166],
+			"totalTokens": 93620866,
+			"tokenCoverage": "complete",
+			"allGames": {
+				"completed": 10,
+				"expected": 10,
+				"averageScore": 19.5
+			},
+			"learningCurve": [
+				{
+					"game": 1,
+					"completed": 10,
+					"averageScore": 19.5
+				}
+			]
+		},
+		{
+			"modelId": "claude-haiku-5-5-high",
+			"category": "self-improvement",
+			"averageScore": 17.9,
+			"perfectRate": 0,
+			"games": 10,
+			"completedGames": 10,
+			"expected": 10,
+			"complete": true,
+			"interval": [0, 0.2775401687666166],
+			"totalTokens": 1249380494,
+			"tokenCoverage": "partial",
+			"allGames": {
+				"completed": 100,
+				"expected": 100,
+				"averageScore": 17.47
+			},
+			"learningCurve": [
+				{
+					"game": 1,
+					"completed": 10,
+					"averageScore": 17.6
+				},
+				{
+					"game": 2,
+					"completed": 10,
+					"averageScore": 17.9
+				},
+				{
+					"game": 3,
+					"completed": 10,
+					"averageScore": 17.7
+				},
+				{
+					"game": 4,
+					"completed": 10,
+					"averageScore": 17.1
+				},
+				{
+					"game": 5,
+					"completed": 10,
+					"averageScore": 18.2
+				},
+				{
+					"game": 6,
+					"completed": 10,
+					"averageScore": 17.1
+				},
+				{
+					"game": 7,
+					"completed": 10,
+					"averageScore": 17.2
+				},
+				{
+					"game": 8,
+					"completed": 10,
+					"averageScore": 17.1
+				},
+				{
+					"game": 9,
+					"completed": 10,
+					"averageScore": 16.9
+				},
+				{
+					"game": 10,
+					"completed": 10,
+					"averageScore": 17.9
 				}
 			]
 		}
